@@ -8,6 +8,26 @@ namespace LancerNexus.Protocol.Tests;
 public sealed class ProtocolContractTests
 {
     [Fact]
+    public void HeartbeatResponsesMatchStableMessagePackWireVector()
+    {
+        // [accepted, reasonCode, sequence] — pins field order and primitive encodings.
+        byte[] expected = [0x93, 0xC3, 0xA2, 0x6F, 0x6B, 0x01];
+        var agent = new AgentHeartbeatResponse { Accepted = true, ReasonCode = "ok", Sequence = 1 };
+        var instance = new InstanceHeartbeatResponse { Accepted = true, ReasonCode = "ok", Sequence = 1 };
+
+        Assert.Equal(expected, MessagePackSerializer.Serialize(agent));
+        Assert.Equal(expected, MessagePackSerializer.Serialize(instance));
+        var agentCopy = MessagePackSerializer.Deserialize<AgentHeartbeatResponse>(expected);
+        var instanceCopy = MessagePackSerializer.Deserialize<InstanceHeartbeatResponse>(expected);
+        Assert.True(agentCopy.Accepted);
+        Assert.Equal("ok", agentCopy.ReasonCode);
+        Assert.Equal((ulong)1, agentCopy.Sequence);
+        Assert.True(instanceCopy.Accepted);
+        Assert.Equal("ok", instanceCopy.ReasonCode);
+        Assert.Equal((ulong)1, instanceCopy.Sequence);
+    }
+
+    [Fact]
     public void MultiSystemHeartbeatPreservesLegacyTenFieldDecoding()
     {
         var value = new InstanceHeartbeat
