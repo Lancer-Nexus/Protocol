@@ -30,6 +30,11 @@ public sealed class AgentHeartbeat
     [Key(3)] public ushort ProtocolVersion { get; init; } = ProtocolConstants.ProtocolVersion;
     [Key(4)] public string[] Capabilities { get; init; } = [];
     [Key(5)] public ulong Sequence { get; init; }
+
+    public bool IsValid() => HeartbeatContractValidation.IsValidIdentifier(AgentId, 128) &&
+        HeartbeatContractValidation.IsValidIdentifier(NodeId, 128) &&
+        HeartbeatContractValidation.IsValidIdentifier(BuildVersion, 128) && Sequence > 0 &&
+        HeartbeatContractValidation.IsValidCapabilities(Capabilities);
 }
 
 [MessagePackObject]
@@ -58,6 +63,29 @@ public sealed class InstanceHeartbeat
     [Key(10)] public string[] SystemIds { get => systemIds ?? []; init => systemIds = value; }
     // Optional private quic://host:port; absent peers retain the configured legacy transfer port.
     [Key(11)] public string? NpcTransferEndpoint { get; init; }
+
+    public bool IsValid() => HeartbeatContractValidation.IsValidIdentifier(AgentId, 128) &&
+        HeartbeatContractValidation.IsValidIdentifier(InstanceId, 128) &&
+        HeartbeatContractValidation.IsValidIdentifier(SystemId, 128) && Sequence > 0 &&
+        CurrentPlayers >= 0 && MaxPlayers > 0 && CurrentPlayers <= MaxPlayers &&
+        HeartbeatContractValidation.IsValidIdentifier(Endpoint, 512) &&
+        HeartbeatContractValidation.IsValidCapabilities(Capabilities) && SystemIds is not null &&
+        SystemIds.Length <= 128 && SystemIds.All(system => HeartbeatContractValidation.IsValidIdentifier(system, 128)) &&
+        SystemIds.Distinct(StringComparer.OrdinalIgnoreCase).Count() == SystemIds.Length &&
+        (SystemIds.Length == 0 || SystemIds.Contains(SystemId, StringComparer.OrdinalIgnoreCase)) &&
+        (NpcTransferEndpoint is null || NpcTransferContractValidator.IsValidPeerEndpoint(NpcTransferEndpoint));
+}
+
+public static class HeartbeatContractValidation
+{
+    public static bool IsValidIdentifier(string? value, int maximumLength) =>
+        value is { Length: > 0 } && value.Length <= maximumLength &&
+        !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
+
+    public static bool IsValidCapabilities(string[]? capabilities) =>
+        capabilities is { Length: <= 32 } &&
+        capabilities.All(capability => IsValidIdentifier(capability, 96)) &&
+        capabilities.Distinct(StringComparer.Ordinal).Count() == capabilities.Length;
 }
 
 [MessagePackObject]
@@ -137,6 +165,30 @@ public sealed class TransferPrepareRequest
     [Key(6)] public string? GroupId { get; init; }
     [Key(7)] public DateTime ExpiresUtc { get; init; }
     [Key(8)] public string IdempotencyKey { get; init; } = "";
+
+    public bool IsStructurallyValid() => TransferId != Guid.Empty && SessionId != Guid.Empty && CharacterId > 0 &&
+        TransferRequestValidation.RequiredText(SourceInstanceId, 96) &&
+        TransferRequestValidation.OptionalText(TargetInstanceId, 96) &&
+        TransferRequestValidation.RequiredText(TargetSystemId, 96) &&
+        TransferRequestValidation.OptionalText(GroupId, 96) &&
+        TransferRequestValidation.IdempotencyKey(IdempotencyKey);
+
+    public bool IsExpiryValid(DateTimeOffset nowUtc) => ExpiresUtc.Kind == DateTimeKind.Utc &&
+        new DateTimeOffset(ExpiresUtc) > nowUtc && new DateTimeOffset(ExpiresUtc) <= nowUtc.AddMinutes(2);
+
+    public bool IsValid(DateTimeOffset nowUtc) => IsStructurallyValid() && IsExpiryValid(nowUtc);
+}
+
+public static class TransferRequestValidation
+{
+    public static bool RequiredText(string? value, int maximumLength) =>
+        value is { Length: > 0 } && value.Length <= maximumLength &&
+        !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
+
+    public static bool OptionalText(string? value, int maximumLength) =>
+        value is null || value.Length <= maximumLength && !value.Any(char.IsControl);
+
+    public static bool IdempotencyKey(string? value) => RequiredText(value, 128);
 }
 
 [MessagePackObject]
@@ -215,6 +267,17 @@ public sealed class TransferStartRequest
     [Key(6)] public DateTime ExpiresUtc { get; init; }
     [Key(7)] public string IdempotencyKey { get; init; } = "";
     [Key(8)] public Guid AccountId { get; init; }
+
+    public bool IsStructurallyValid() => TransferId != Guid.Empty && SessionId != Guid.Empty && CharacterId > 0 &&
+        TransferRequestValidation.OptionalText(TargetInstanceId, 96) &&
+        TransferRequestValidation.RequiredText(TargetSystemId, 96) &&
+        TransferRequestValidation.OptionalText(GroupId, 96) &&
+        TransferRequestValidation.IdempotencyKey(IdempotencyKey);
+
+    public bool IsExpiryValid(DateTimeOffset nowUtc) => ExpiresUtc.Kind == DateTimeKind.Utc &&
+        new DateTimeOffset(ExpiresUtc) > nowUtc && new DateTimeOffset(ExpiresUtc) <= nowUtc.AddMinutes(2);
+
+    public bool IsValid(DateTimeOffset nowUtc) => IsStructurallyValid() && IsExpiryValid(nowUtc);
 }
 
 [MessagePackObject]

@@ -55,3 +55,5 @@ InstanceHeartbeat.NpcTransferEndpoint is optional at key 11; old ten/eleven-fiel
 - Keep `npc_checkpoint_v1` disabled until durable storage, recovery and simulation
   integration exist. Restoring an acknowledged checkpoint is not proof of exact
   recovery of later, unacknowledged frames.
+
+Agent/instance heartbeat structural checks belong in the shared Protocol contracts and must be applied before Coordinator registry mutation. Keep sender authentication, protocol-version negotiation, heartbeat freshness and replay/sequence policy in their consuming services.

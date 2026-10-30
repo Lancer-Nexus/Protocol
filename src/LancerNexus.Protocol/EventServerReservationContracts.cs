@@ -111,3 +111,40 @@ public sealed record EventServerReservationReleaseDecisionV1
             : ReservationId is null && ErrorCode is { Length: > 0 and <= 96 } &&
               AdminQuery.ValidIdentifier(ErrorCode));
 }
+
+/// <summary>One event reserved on a running instance, discoverable by that instance only.</summary>
+[MessagePackObject]
+public sealed record EventInstanceAssignmentV1
+{
+    [Key(0)] public string EventId { get; init; } = "";
+    [Key(1)] public long EventRevision { get; init; }
+    [Key(2)] public NexusEventPhase Phase { get; init; }
+    [Key(3)] public Guid ReservationId { get; init; }
+    [Key(4)] public string SystemId { get; init; } = "";
+    [Key(5)] public string Endpoint { get; init; } = "";
+    [Key(6)] public DateTimeOffset StartsUtc { get; init; }
+    [Key(7)] public DateTimeOffset EndsUtc { get; init; }
+    [Key(8)] public int ReservedCapacity { get; init; }
+    [Key(9)] public long ReservationEventRevision { get; init; }
+
+    public bool IsValid() => AdminQuery.ValidIdentifier(EventId) && EventRevision > 0 &&
+        (Phase is NexusEventPhase.Provisioning or NexusEventPhase.Ready or NexusEventPhase.Locked or
+            NexusEventPhase.Running or NexusEventPhase.ResultExport) && ReservationId != Guid.Empty &&
+        AdminQuery.ValidIdentifier(SystemId) && Endpoint is { Length: > 0 and <= 512 } endpoint &&
+        !endpoint.Any(char.IsControl) && StartsUtc.Offset == TimeSpan.Zero && EndsUtc.Offset == TimeSpan.Zero &&
+        EndsUtc > StartsUtc && ReservedCapacity is >= 1 and <= 200 && ReservationEventRevision > 0 &&
+        ReservationEventRevision <= EventRevision;
+}
+
+/// <summary>Bounded assignments returned to the authenticated instance named by InstanceId.</summary>
+[MessagePackObject]
+public sealed record EventInstanceAssignmentsV1
+{
+    [Key(0)] public string InstanceId { get; init; } = "";
+    [Key(1)] public EventInstanceAssignmentV1[] Assignments { get; init; } = [];
+
+    public bool IsValid() => AdminQuery.ValidIdentifier(InstanceId) && Assignments is not null &&
+        Assignments.Length <= 100 && Assignments.All(assignment => assignment is not null && assignment.IsValid()) &&
+        Assignments.Select(assignment => assignment.EventId).Distinct(StringComparer.Ordinal).Count() ==
+        Assignments.Length;
+}

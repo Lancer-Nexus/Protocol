@@ -194,6 +194,44 @@ public sealed class EventContractsTests
         Assert.False((released with { ReservationId = null }).IsValid());
     }
 
+    [Fact]
+    public void EventInstanceAssignmentsAreBoundedAndCarryTheLiveAssignment()
+    {
+        var assignment = new EventInstanceAssignmentV1
+        {
+            EventId = "battle-01",
+            EventRevision = 3,
+            Phase = NexusEventPhase.Provisioning,
+            ReservationId = Guid.NewGuid(),
+            SystemId = "li01",
+            Endpoint = "https://li-event-01.internal:7443",
+            StartsUtc = DateTimeOffset.Parse("2026-11-02T13:00:00Z"),
+            EndsUtc = DateTimeOffset.Parse("2026-11-02T15:00:00Z"),
+            ReservedCapacity = 64,
+            ReservationEventRevision = 3
+        };
+        var snapshot = new EventInstanceAssignmentsV1
+        {
+            InstanceId = "li-event-01",
+            Assignments = [assignment]
+        };
+
+        Assert.True(snapshot.IsValid());
+        var bytes = MessagePackSerializer.Serialize(snapshot);
+        Assert.Equal(2, new MessagePackReader(bytes).ReadArrayHeader());
+        var roundTrip = MessagePackSerializer.Deserialize<EventInstanceAssignmentsV1>(bytes);
+        Assert.Equal(snapshot.InstanceId, roundTrip.InstanceId);
+        Assert.Equal(snapshot.Assignments, roundTrip.Assignments);
+        Assert.False((snapshot with { InstanceId = "invalid instance" }).IsValid());
+        Assert.False((snapshot with { Assignments = [assignment, assignment] }).IsValid());
+        Assert.False((snapshot with { Assignments = [assignment with { Phase = NexusEventPhase.Closed }] })
+            .IsValid());
+        Assert.False((snapshot with
+        {
+            Assignments = [assignment with { ReservationEventRevision = assignment.EventRevision + 1 }]
+        }).IsValid());
+    }
+
     private static NexusEventDefinitionV1 Definition() => new()
     {
         EventId = "battle-01",

@@ -190,6 +190,8 @@ the event to one instance and return a stable reservation ID; release decisions 
 idempotent and require the matching event/reservation pair. These contracts do not
 implement Coordinator persistence or lifecycle calls from Events.
 
+`EventInstanceAssignmentsV1` provides a bounded (100 entries) discovery snapshot to the authenticated instance named by `InstanceId`. Each assignment carries the current event phase/revision, the reservation revision and ID, system, endpoint, schedule and reserved capacity. Events must authenticate the request and require the service ID to exactly match the requested instance. Discovery does not itself report participant presence or implement instance-failure recovery.
+
 ## FLHook durable ingestion acknowledgement
 
 `FlHookEventIngestResultV1` (message type 305) acknowledges the
@@ -200,3 +202,31 @@ that identity was already recorded with different content; `Rejected` is
 permanent input rejection. This is only the wire contract: a service must not
 advertise `flhook_events_v1` as ready until it implements durable deduplication
 and these outcomes.
+
+## Guild and alliance contract foundation
+
+`GuildCreateRequestV1` and `GuildMutationRequestV1` define character-owned guild
+creation, invitations, membership, roles, leadership transfer and disbanding.
+`AllianceCreateRequestV1` and `AllianceMutationRequestV1` define guild-owned
+alliances and guild invitations. `SocialMembershipReadRequestV1` returns the
+selected character's guild, alliance, roster and invitation summaries for
+in-game management and channel availability. MessagePack keys are explicit and append-only; operation IDs and
+idempotency keys bind state-changing retries to the exact request payload.
+
+These contracts do not authorize client-supplied account, session, character,
+guild or alliance IDs. Gateway must attest the current session, verify that the
+selected character belongs to it, serialize membership mutations in MySQL, and
+record idempotent results durably. One character may be in at most one guild;
+one guild may be in at most one alliance. Coordinator placement groups remain
+unrelated to guilds and alliances. The contracts define no chat history or
+Redis authority; Redis may distribute live messages after the durable social
+membership is checked. Gateway mutation routes and MySQL persistence implement
+this contract; Client exposes the in-game management screen for an assigned
+Gateway character.
+
+Agent and instance heartbeats expose `IsValid()` structural checks. They bound identifiers/endpoints and capability arrays, reject blank/control-character values, duplicate capabilities, invalid player counts and inconsistent multi-system ownership; optional NPC peer endpoints must use the existing explicit-port QUIC validator. Coordinator applies these checks before mutating its registry. This validation does not replace authenticated agent identity, protocol-version negotiation, freshness checks or monotonic sequence handling.
+
+`TransferStartRequest` and `TransferPrepareRequest` expose shared structural and time-window validators. They bound identity/target/group/idempotency fields, allow an omitted target instance for placement by system, require UTC expiry after the current time and no more than two minutes ahead, and preserve the existing nine-field MessagePack shape. Gateway and Coordinator use these validators at their respective request boundaries; authorization, replay/idempotency state and recovery remain service responsibilities.
+## Event participant status contract
+
+`EventParticipantStatusContracts.cs` defines the bounded, versioned participant roster snapshot and idempotent status-report messages. Only the currently assigned event instance may read its roster or report registered participant updates; the Events store revalidates that assignment and registration. Unknown statuses are represented without a timestamp, while status changes require UTC timestamps.
