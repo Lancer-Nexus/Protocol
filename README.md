@@ -192,6 +192,10 @@ implement Coordinator persistence or lifecycle calls from Events.
 
 `EventInstanceAssignmentsV1` provides a bounded (100 entries) discovery snapshot to the authenticated instance named by `InstanceId`. Each assignment carries the current event phase/revision, the reservation revision and ID, system, endpoint, schedule and reserved capacity. Events must authenticate the request and require the service ID to exactly match the requested instance. Discovery does not itself report participant presence or implement instance-failure recovery.
 
+`EventParticipantPlacementRequestV1` and `EventParticipantPlacementDecisionV1` define the Gateway-to-Events assignment-resolution boundary for a registered participant. Gateway validates the active session and current MySQL character lease before sending the authenticated request. The read-only placement lookup returns the observed lease version, event revision, assignment revision, reservation ID and target. It does not itself authorize or execute a transfer.
+
+`EventTransferPrepareRequestV1` wraps the ordinary `TransferPrepareRequest` with an `EventTransferBindingV1`. Coordinator must match the event ID, reservation ID, assignment revision, target instance and target system against its persisted active reservation. It then admits the normal two-phase transfer against the capacity already held for that event. The binding is retained in Coordinator transfer state and recovery snapshots. Reservation release conflicts while a bound transfer has not reached `SourceReleased`. This contract does not implement event return transfer or event-server failure recovery.
+
 ## FLHook durable ingestion acknowledgement
 
 `FlHookEventIngestResultV1` (message type 305) acknowledges the
