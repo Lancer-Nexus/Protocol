@@ -232,6 +232,29 @@ public sealed record EventResultExportDecisionV1
             : ResultId is null && ErrorCode is { Length: > 0 and <= 96 } && AdminQuery.ValidIdentifier(ErrorCode));
 }
 
+/// <summary>Immutable event results made visible to trusted internal readers after closeout.</summary>
+[MessagePackObject]
+public sealed record EventResultSnapshotV1
+{
+    [Key(0)] public int SchemaVersion { get; init; } = 1;
+    [Key(1)] public string EventId { get; init; } = "";
+    [Key(2)] public Guid ResultId { get; init; }
+    [Key(3)] public long AssignmentRevision { get; init; }
+    [Key(4)] public long EventRevision { get; init; }
+    [Key(5)] public Guid ReservationId { get; init; }
+    [Key(6)] public string InstanceId { get; init; } = "";
+    [Key(7)] public DateTimeOffset AcceptedAtUtc { get; init; }
+    [Key(8)] public EventParticipantResultV1[] Participants { get; init; } = [];
+
+    public bool IsValid() => SchemaVersion == 1 && AdminQuery.ValidIdentifier(EventId) &&
+        ResultId != Guid.Empty && AssignmentRevision > 0 && EventRevision >= AssignmentRevision &&
+        ReservationId != Guid.Empty && AdminQuery.ValidIdentifier(InstanceId) &&
+        AcceptedAtUtc.Offset == TimeSpan.Zero && Participants is { Length: > 0 and <= 200 } &&
+        Participants.All(p => p is not null && p.IsValid()) &&
+        Participants.Select(p => p.AccountId).Distinct().Count() == Participants.Length &&
+        Participants.Select(p => p.CharacterId).Distinct().Count() == Participants.Length;
+}
+
 public static class EventLifecycleRules
 {
     public static bool CanTransition(NexusEventPhase current, NexusEventPhase next) => (current, next) switch
